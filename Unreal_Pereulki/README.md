@@ -219,3 +219,13 @@ python .\Scripts\unreal\street_snow_contacts_geometry.py .\Transfer
 
     python .\Scripts\export\prepare_snow004.py "C:\путь\к\Snow004_8K-JPG.zip" .\Transfer
     .\Run-Editor.ps1 -Mode SnowTrialMaterial
+
+### Кромки Snow 004 и зимние кроны
+
+В существующий уровень Street добавлены участки свежего снега вдоль исходных бордюров и на подходе к центральному подъезду дома №5. Кромки используют существующий материал Snow 004. По видимой границе мощения снег частично ложится на верх камня. На существующих лиственных деревьях маска отключает только листья.
+
+Для повторного расчёта нужны NumPy и Shapely 2.1, исходный Transfer с геометрией StreetSnowContacts и сохранённая геометрия FreshPavingSnow. Команды запускаются из папки проекта после применения и проверки FreshPavingSnow.
+
+    python .\Scripts\export\prepare_fresh_snow_edges.py --transfer .\Transfer --previous .\Transfer\FreshPavingSnow --output .\Transfer\FreshSnowEdges
+    .\Run-Editor.ps1 -Mode FreshSnowEdges
+    .\Run-Editor.ps1 -Mode VerifyFreshSnowEdges

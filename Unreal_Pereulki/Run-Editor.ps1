@@ -12,7 +12,7 @@ param(
                  'House5CurbReveal', 'VerifyHouse5CurbReveal',
                  'StreetSnowContacts', 'VerifyStreetSnowContacts',
                  'StreetWinterFacades', 'VerifyStreetWinterFacades', 'SnowTrialMaterial',
-                 'FreshPavingSnow', 'VerifyFreshPavingSnow', 'Open', 'Play')]
+                 'FreshPavingSnow', 'VerifyFreshPavingSnow', 'FreshSnowEdges', 'VerifyFreshSnowEdges', 'Open', 'Play')]
     [string]$Mode = 'Open',
     [string]$UnrealRoot = 'C:\Program Files\Epic Games\UE_5.8',
     [string]$UnrealProject,
@@ -87,6 +87,8 @@ $script = switch ($Mode) {
     'SnowTrialMaterial' { 'import_snow004.py' }
     'FreshPavingSnow' { 'fresh_paving_snow.py' }
     'VerifyFreshPavingSnow' { 'fresh_paving_snow.py' }
+    'FreshSnowEdges' { 'fresh_snow_edges.py' }
+    'VerifyFreshSnowEdges' { 'fresh_snow_edges.py' }
     'StreetSnowScans' { 'street_snow_scans.py' }
     'VerifyStreetSnowScans' { 'street_snow_scans.py' }
 }
@@ -142,6 +144,15 @@ if ($Mode -in @('StreetWinterFacades', 'VerifyStreetWinterFacades')) {
 if ($Mode -eq 'SnowTrialMaterial') {
     $report = Join-Path $saved 'Snow004-Import.json'
 }
+if ($Mode -in @('FreshSnowEdges', 'VerifyFreshSnowEdges')) {
+    $env:PEREULKI_SNOW_EDGES_VERIFY = if ($Mode -eq 'VerifyFreshSnowEdges') { '1' } else { '0' }
+    if (!$env:PEREULKI_SNOW_EDGES_GEOMETRY -and $Mode -eq 'FreshSnowEdges') {
+        $env:PEREULKI_SNOW_EDGES_GEOMETRY = (Resolve-Path -LiteralPath (Join-Path $TransferRoot 'FreshSnowEdges')).Path
+    }
+    $leaf = if ($Mode -eq 'VerifyFreshSnowEdges') { 'Verified.json' } else { 'Applied.json' }
+    $report = Join-Path (Join-Path $saved 'FreshSnowEdges') $leaf
+}
+
 if ($Mode -in @('FreshPavingSnow', 'VerifyFreshPavingSnow')) {
     $env:PEREULKI_FRESH_PAVING_VERIFY = if ($Mode -eq 'VerifyFreshPavingSnow') { '1' } else { '0' }
     $leaf = if ($Mode -eq 'VerifyFreshPavingSnow') { 'Verified.json' } else { 'Applied.json' }
