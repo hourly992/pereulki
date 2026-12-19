@@ -229,3 +229,24 @@ python .\Scripts\unreal\street_snow_contacts_geometry.py .\Transfer
     python .\Scripts\export\prepare_fresh_snow_edges.py --transfer .\Transfer --previous .\Transfer\FreshPavingSnow --output .\Transfer\FreshSnowEdges
     .\Run-Editor.ps1 -Mode FreshSnowEdges
     .\Run-Editor.ps1 -Mode VerifyFreshSnowEdges
+
+### Снег 4К на улице и во дворах · 0.3.22
+
+Рыхлый слой покрывает газоны и грунт. На пешеходных дорожках видны следы обуви, местами сквозь лёд проступает плитка. Переходы между слоями задают две 16-битные маски. На общих сетках проезжей части и тротуара используется расстояние до реальных границ покрытий. Дорожный слой Snow 004 сохранён. Лопата у дома № 5 меняет форму снега по прежним правилам. Следы обуви входят в материал.
+
+В готовом проекте откройте карту Street. Для Windows комплект обновления состоит из трёх файлов Pereulki-Snow4K-Windows_4_P в папке Build/Windows/Pereulki/Content/Paks. Пакеты предыдущих обновлений остаются на месте. Для запуска испытания рядом с Pereulki.exe есть Snow-Trial.cmd.
+
+#### Повторная подготовка для исходной карты
+
+Скрипты рассчитаны на полный локальный проект с ресурсами уровня, исходным экспортом Transfer и набором Snow 4K. В Git хранится код. Исходные текстуры и готовые пакеты Unreal в него не включены. Нужен Python 3.11 или новее с NumPy, Pillow и Shapely 2.1. Запустите из корня проекта в PowerShell.
+
+    $scratch = Join-Path $PWD 'Saved/Snow4K/Rebuild'
+    New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+    python Scripts/export/snow4k_footprint.py . $scratch
+    python Scripts/export/snow4k_field.py . $scratch
+    python Scripts/export/prepare_snow4k.py . $scratch
+    python Scripts/export/snow4k_tiles.py . $scratch
+
+При первом импорте передайте путь к исходному ZIP третьим аргументом prepare_snow4k.py. Для последующих запусков достаточно 20 исходных PNG в Transfer/Snow4K. В редакторе выполните Scripts/unreal/snow4k_textures.py, затем snow4k_materials.py. Файл snow4k_layers.ush встраивается в графы при их создании.
+
+Для уже обновлённой карты запуск Scripts/unreal/snow4k_street.py без переменной PEREULKI_SNOW4K_APPLY проверяет назначения, освещение, коллизии и проходимость. Результаты находятся в Saved/Snow4K. Для первого назначения на исходной карте после резервного копирования задайте PEREULKI_SNOW4K_APPLY=1 только процессу импорта, затем откройте сохранённую карту в отдельном процессе и выполните проверку без флага. Скрипт проверяет контрольную сумму исходной карты или её ранее сохранённый план назначений. После изменения геометрии сначала пересмотрите границы и план.

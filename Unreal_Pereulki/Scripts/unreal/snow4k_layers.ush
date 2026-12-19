@@ -1,0 +1,213 @@
+// Embedded at material build time. The saved UMaterial has no external shader dependency.
+// All gradients used by divergent samples are evaluated above the branches.
+// The source texture objects share Unreal's world wrap sampler except the masks,
+// the survey and the three original road textures.
+#if USE_FORCE_TEXTURE_MIP
+    #define S4_GRAD(Q)
+    #define S4_MAP(T,Q) Texture2DSample(T,View.MaterialTextureBilinearWrapedSampler,Q)
+    #define S4_ROAD(T,Q) Texture2DSample(T,T##Sampler,Q)
+#else
+    #define S4_GRAD(Q) float2 Q##GradX=ddx(Q), Q##GradY=ddy(Q)
+    #define S4_MAP(T,Q) Texture2DSampleGrad(T,View.MaterialTextureBilinearWrapedSampler,Q,Q##GradX,Q##GradY)
+    #define S4_ROAD(T,Q) Texture2DSampleGrad(T,T##Sampler,Q,Q##GradX,Q##GradY)
+#endif
+float3 n=normalize(Face);
+float2 p=P.xy*.01;
+float d=(Field.r-.5)*1.8;
+float road=0.;
+float3 roadAlbedo=0.,roadNormal=n;
+float4 roadSurface=float4(1.,.85,0.,.21);
+float close=1.-smoothstep(205.,1375.,PixelRange);
+
+#if _S4_SHARED_
+    // Preserve the projection, material and vertex tint of the original Snow 004 road.
+    // Axis weights below 1/10000 cannot contribute a visible triplanar texture.
+    road=smoothstep(-.30,0.,(Field.a-.5)*1.8);
+    float2 rx=P.yz, ry=P.xz, rz=P.xy;
+    #define S4_BEND(Q) Q=float2(.928*Q.x-.373*Q.y,.373*Q.x+.928*Q.y); Q=(Q+float2(9*sin(Q.y*.0107+Q.x*.005),7*cos(Q.x*.0083-Q.y*.0035)))/147.
+    S4_BEND(rx); S4_BEND(ry); S4_BEND(rz);
+    #undef S4_BEND
+    float2 rg=P.xy+P.z*float2(.42,.55);
+    rg=float2(.81*rg.x+.587*rg.y,-.587*rg.x+.81*rg.y)/37.;
+    S4_GRAD(rx); S4_GRAD(ry); S4_GRAD(rz); S4_GRAD(rg);
+#endif
+
+// Fresh, two walking directions, and rigid rectangular pavers in world metres.
+float2 fp=p+P.z*float2(.0031,-.0027);
+float2 fw=float2(sin(dot(fp,float2(.91,.34))+1.1*cos(fp.y*.82)),
+                 sin(dot(fp,float2(-.35,1.34))+.74*cos(fp.x*1.05)));
+float2 fq=float2(dot(fp,float2(.946,.324)),dot(fp,float2(-.324,.946)))+.082*fw;
+float2 fuv=lerp(fq*float2(.92,1.28)/max(FreshSize,.5),LocalUV*.73,Carry);
+float2 grainp=(P.xy+P.z*float2(-.41,.63))*.01;
+float2 guv=lerp(float2(dot(grainp,float2(.451,-.893)),dot(grainp,float2(.893,.451)))/.395,
+                  LocalUV*2.7,Carry);
+float2 duv=lerp((P.xy+P.z*float2(.24,-.58))/713.,LocalUV*.43,Carry);
+float2 jitter=float2(sin(dot(p,float2(.57,.98))+.74*cos(.47*p.y)),
+                     cos(dot(p,float2(-.75,.41))+.63*sin(.83*p.x)));
+float2 auv=(float2(dot(p,float2(.470,.882)),dot(p,float2(-.882,.470)))+.088*jitter)/max(WalkSize,.5)+float2(.137,.696);
+float2 buv=(float2(dot(p,float2(.987,.161)),dot(p,float2(-.161,.987)))+.103*jitter.yx)/max(WalkSize*.954,.5)+float2(.723,.295);
+float2 iuv=float2(dot(p,float2(.882,-.470)),dot(p,float2(.470,.882)))/max(IceSize,.5)+float2(.394,.228);
+S4_GRAD(fuv); S4_GRAD(duv); S4_GRAD(guv);
+S4_GRAD(auv); S4_GRAD(buv); S4_GRAD(iuv);
+float maskMip=0.;
+#if !USE_FORCE_TEXTURE_MIP
+    maskMip=clamp(.5*log2(max(1.,max(dot(ddx(p),ddx(p)),dot(ddy(p),ddy(p)))*1048576.)),0.,9.);
+#endif
+
+#if _S4_SHARED_
+    [branch] if (road>0.) {
+        float3 w=pow(abs(n),5.);
+        w/=max(w.x+w.y+w.z,.0001);
+        float3 col=0.,delta=0.;
+        float rough=0.;
+        float2 U=float2(.928,.373),V=float2(.373,-.928);
+        [branch] if(w.x>.0001){
+            col+=S4_ROAD(RoadColor,rx).rgb*w.x;
+            rough+=S4_ROAD(RoadRough,rx).r*w.x;
+            float2 m=UnpackNormalMap(S4_ROAD(RoadNormal,rx)).xy;
+            delta+=float3(0.,dot(m,U),dot(m,V))*w.x;
+        }
+        [branch] if(w.y>.0001){
+            col+=S4_ROAD(RoadColor,ry).rgb*w.y;
+            rough+=S4_ROAD(RoadRough,ry).r*w.y;
+            float2 m=UnpackNormalMap(S4_ROAD(RoadNormal,ry)).xy;
+            delta+=float3(dot(m,U),0.,dot(m,V))*w.y;
+        }
+        [branch] if(w.z>.0001){
+            col+=S4_ROAD(RoadColor,rz).rgb*w.z;
+            rough+=S4_ROAD(RoadRough,rz).r*w.z;
+            float2 m=UnpackNormalMap(S4_ROAD(RoadNormal,rz)).xy;
+            delta+=float3(dot(m,U),dot(m,V),0.)*w.z;
+        }
+        float2 grain=UnpackNormalMap(S4_ROAD(RoadNormal,rg)).xy;
+        float3 gdir=float3(dot(grain,float2(.81,-.587)),dot(grain,float2(-.587,-.81)),0);
+        delta=.45*delta+.34*w.z*gdir;
+        roadNormal=normalize(n+delta-n*dot(delta,n));
+        roadSurface.g=lerp(.79,.98,saturate(rough));
+        float luminance=dot(col,float3(.2126,.7152,.0722));
+        roadAlbedo=saturate((1.-(1.-lerp(luminance.xxx,col,.14))*.64)*lerp(.94,1.01,Lip));
+        [branch] if(road>=1.) {
+            NormalOut=roadNormal;
+            SurfaceOut=roadSurface;
+            return roadAlbedo;
+        }
+    }
+#endif
+
+// Separate static cover, cleared crust, raised piles and moving pieces without changing physics.
+float clean=0.;
+#if _S4_SHOULDER_
+    clean=smoothstep(.17,.79,Crown);
+#endif
+#if _S4_SHOVEL_
+    // Crust G is 0.85, stored as 217 on Create and 237 on sRGB Update.
+    float g=Detail*255.;
+    float crust=1.-smoothstep(.42,1.1,min(abs(g-217.),abs(g-237.)));
+    float raised=smoothstep(20.,27.,P.z);
+    float broken=1.-smoothstep(.86,.985,abs(n.z));
+    float cut=1.-smoothstep(.855,.965,Lip);
+    float2 outside=max(abs(P.xy-float2(1300.,946.5))-float2(180.,188.5),0.);
+    clean=max(max(crust,broken),max(raised,max(Detail*smoothstep(15.,32.,length(outside)),cut)));
+#endif
+float path=smoothstep(-.07,.15,d)*smoothstep(.57,.93,abs(n.z))*(1.-Carry)*(1.-saturate(clean));
+float fh=S4_MAP(FHeight,fuv).r;
+float depth=S4_MAP(FDepth,duv).r;
+float3 bc=S4_MAP(FColor,fuv).rgb;
+float fluma=dot(bc,float3(.2126,.7152,.0722));
+float3 fresh=saturate(lerp(fluma.xxx,bc,.65)*clamp(.997+(fh-.5)*.24,.934,1.054)
+                      *clamp(1.+(depth-.5)*.63,.944,1.052)*Gain);
+float mixA=0.,ice=0.;
+float3 worn=0.;
+[branch] if(path>.0001) {
+    // At most two footprint orientations. Each uses the identical 4K wear channels
+    // and a height sample; only contributing directions need their full PBR maps.
+    float ah=S4_MAP(WHeight,auv).r;
+    float bh=S4_MAP(WHeight,buv).r;
+    float2 a=S4_MAP(WearMap,auv).rg;
+    float2 b=S4_MAP(WearMap,buv).rg;
+    float drift=.23*sin(dot(p,float2(.922,.541))+1.1*sin(p.y*.94));
+    drift+=.19*cos(dot(p,float2(-1.342,1.214))+.80*cos(p.x*.62));
+    mixA=smoothstep(.34,.66,.5+.48*(Field.g-.5)+drift+.09*(a.x-b.x)+.31*(bh-ah));
+    worn=lerp(float3(b,bh),float3(a,ah),mixA);
+    float packed=.5+(d-Inset)/max(Width,.12);
+    packed+=.46*(.5-fh)+.55*(.45-worn.z)+.052*(worn.x-.22)+.04*sin(p.y*6.7+p.x*4.9);
+    [branch] if(packed<.998) {
+        float t=dot(p,float2(.803,.596))+.31*sin(dot(p,float2(-.53,.975)));
+        path*=saturate(Texture2DSampleLevel(EdgeMask,EdgeMaskSampler,float2(t/4.83,clamp(1.-packed,.002,.998)),maskMip).r);
+    }
+    [branch] if(d>.085 && path>.12) {
+        float ih=S4_MAP(IHeight,iuv).r;
+        float2 frost=S4_MAP(WearMap,iuv).ba;
+        float press=.72*Field.b+.096*frost.y+.078*worn.y+.022*worn.x+.018*frost.x;
+        press+=.22*(.46-worn.z)+.16*(.482-ih)+.095*(.50-fh);
+        float t=dot(p,float2(-.474,.881))+.36*sin(dot(p,float2(.68,1.07)));
+        float v=.5+(press-.532)*1.56+Bias;
+        float glaze=Texture2DSampleLevel(IceMask,IceMaskSampler,float2(t/3.41,clamp(1.-v,.002,.998)),maskMip).r;
+        ice=path*saturate(glaze)*smoothstep(.085,.365,d)*smoothstep(.12,.75,path);
+    }
+}
+float walk=path-ice;
+float powder=1.-path;
+float3 base=fresh*powder;
+float3 slope=0.,orm=0.;
+[branch] if(powder>.0001) {
+    float2 s=UnpackNormalMap(S4_MAP(FNormal,fuv)).xy*float2(.92,1.28);
+    float2 a=float2(dot(s,float2(.946,-.324)),dot(s,float2(.324,.946)));
+    float2 b=0.;
+    [branch] if(close>.0001) {
+        float2 t=UnpackNormalMap(S4_MAP(FNormal,guv)).xy;
+        b=float2(dot(t,float2(.451,.893)),dot(t,float2(-.893,.451)));
+    }
+    slope.xy+=(a*FreshRelief+b*.36*close)*powder;
+    float3 mat=S4_MAP(FORM,fuv).rgb;
+    mat.g=clamp(mat.g,.71,.985);
+    orm+=mat*powder;
+}
+[branch] if(walk>.0001) {
+    float3 c=0.,mat=0.;
+    float2 relief=0.;
+    [branch] if(mixA>.0001) {
+        c+=S4_MAP(WColor,auv).rgb*mixA;
+        mat+=S4_MAP(WORM,auv).rgb*mixA;
+        float2 t=UnpackNormalMap(S4_MAP(WNormal,auv)).xy;
+        relief+=float2(dot(t,float2(.470,-.882)),dot(t,float2(.882,.470)))*mixA;
+    }
+    [branch] if(mixA<.9999) {
+        c+=S4_MAP(WColor,buv).rgb*(1.-mixA);
+        mat+=S4_MAP(WORM,buv).rgb*(1.-mixA);
+        float2 t=UnpackNormalMap(S4_MAP(WNormal,buv)).xy;
+        relief+=float2(dot(t,float2(.987,-.161)),dot(t,float2(.161,.987)))*(1.-mixA);
+    }
+    float h=clamp(1.+.18*(worn.z-.45)-.01*worn.x,.92,1.035);
+    float traffic=smoothstep(.22,.68,Field.b+.68*(.50-depth));
+    float exposure=lerp(.33,.56,traffic)*lerp(.83,1.,smoothstep(.2,.8,worn.x));
+    base+=lerp(fresh,c*h,exposure*(1.-.40*worn.y))*walk;
+    slope.xy+=relief*TrackRelief*lerp(.78,1.,close)*walk;
+    mat.r=max(mat.r,.88);
+    mat.g=clamp(mat.g,lerp(.58,.48,worn.y),.96);
+    orm+=mat*walk;
+}
+[branch] if(ice>.0001) {
+    float3 c=S4_MAP(IColor,iuv).rgb;
+    base+=lerp(c,float3(.814,.864,.914),FrostLift)*1.062*ice;
+    float2 t=UnpackNormalMap(S4_MAP(INormal,iuv)).xy;
+    slope.xy+=float2(dot(t,float2(.882,.470)),dot(t,float2(-.470,.882)))*IceRelief*ice;
+    float3 mat=S4_MAP(IORM,iuv).rgb;
+    mat.r=max(mat.r,.84);
+    mat.g=clamp(mat.g+.015,Minimum,.875);
+    orm+=mat*ice;
+}
+#if _S4_SHOVEL_
+    float lipShade=lerp(.96,1.005,saturate(Lip));
+    float contrast=lerp(1.,lerp(.92,1.,smoothstep(.72,1.,Lip)),Detail);
+    float3 carryTint=lerp(float3(.82,.89,.95),float3(1.,1.,1.),saturate(Lip));
+    base*=lerp((lipShade*contrast).xxx,carryTint,Carry);
+#endif
+float3 worldN=normalize(n+slope-n*dot(slope,n));
+float4 response=float4(saturate(orm),dot(float3(powder,walk,ice),float3(.24,.255,.32)));
+NormalOut=normalize(lerp(worldN,roadNormal,road));
+SurfaceOut=lerp(response,roadSurface,road);
+#undef S4_GRAD
+#undef S4_MAP
+#undef S4_ROAD
+return lerp(saturate(base),roadAlbedo,road);
