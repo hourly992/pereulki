@@ -16,7 +16,7 @@ class UStaticMesh;
 
 enum class EPereulkiPage : uint8
 {
-    Gameplay, Main, ContinueSlots, Employment, Pause, Settings, Summary, OverwriteConfirm
+    Gameplay, Main, ContinueSlots, Employment, Pause, Settings, OverwriteConfirm
 };
 
 struct FPereulkiSaveCard
@@ -140,7 +140,6 @@ private:
     float LastMouseDeltaY = 0.0f;
     double BootHour = 16.8;
     bool bComplete = false;
-    bool bSummaryDismissed = false;
     bool bDroppingBag = false;
     bool bSessionActive = false;
     bool bSaveRequested = false;
@@ -184,6 +183,7 @@ private:
     void SetLitterVisible(FLitter& Item, bool bVisible);
     void TickShift(float DeltaSeconds);
     UStaticMesh* GetBagMesh(int32 Contents) const;
+    FRotator MouseLook(FRotator Rotation, float MouseX, float MouseY) const;
     void UpdateMovement();
     void EnterSnowTrial();
     bool EnsureSnowTrial();

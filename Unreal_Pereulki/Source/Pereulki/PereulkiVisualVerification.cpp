@@ -126,13 +126,26 @@ void APereulkiController::BeginVisualVerification()
             { TEXT("07_full_scoop_ground"), FVector(1260, 1140, 102), FRotator(-35, -90, 0), 13.f, false, false },
             { TEXT("08_lifted_full_scoop"), FVector(1260, 1140, 102), FRotator(-11, -90, 0), 13.f, false, false },
             { TEXT("09_manual_throw_left"), FVector(1260, 1140, 102), FRotator(-13, -118, 0), 13.f, false, false },
-            { TEXT("10_walk_bob_step_1"), FVector(1346, 1245, 102), FRotator(-35, -90, 0), 13.f, false, false },
-            { TEXT("11_walk_bob_step_2"), FVector(1346, 1226, 102), FRotator(-35, -90, 0), 13.f, false, false },
-            { TEXT("12_walk_bob_step_3"), FVector(1346, 1207, 102), FRotator(-35, -90, 0), 13.f, false, false },
-            { TEXT("13_walk_bob_step_4"), FVector(1346, 1188, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("10_walk_step_1"), FVector(1346, 1245, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("11_walk_step_2"), FVector(1346, 1226, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("12_walk_step_3"), FVector(1346, 1207, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("13_walk_step_4"), FVector(1346, 1188, 102), FRotator(-35, -90, 0), 13.f, false, false },
             { TEXT("14_cleared_crust_and_pile"), FVector(1268, 1178, 112), FRotator(-24, -122, 0), 13.f, false, false },
             { TEXT("15_control_main_street"), FVector(-652.4, -3020.6, 95.4), FRotator(-6.4, 151.77, 0), 13.f, false, false },
             { TEXT("16_control_lawn"), FVector(-5635, -2440, 89), FRotator(-19.3, -150.8, 0), 13.f, false, false },
+        };
+        NextVisualShot();
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiCleanViewQA")))
+    {
+        using Page = EPereulkiPage;
+        bVerifyMenu = true;
+        VisualShots = {
+            { TEXT("01_street"), Start, StartView, 13.f, false, true, NAME_None, Page::Gameplay },
+            { TEXT("02_pause"), Start, StartView, 13.f, false, true, TEXT("Pause"), Page::Pause },
+            { TEXT("03_resume"), Start, StartView, 13.f, false, true, TEXT("Back"), Page::Gameplay },
+            { TEXT("04_main"), Start, StartView, 13.f, true, false, NAME_None, Page::Main }
         };
         NextVisualShot();
         return;
@@ -365,11 +378,6 @@ void APereulkiController::NextVisualShot()
     }
     FVisualShot Shot = VisualShots[VisualIndex];
 #if !UE_BUILD_SHIPPING
-    bool bStepWalkPreview = false;
-    float PreviewStepDist = 0.f;
-    float PreviewSpeedScale = 1.f;
-    float PreviewEffort = 0.f;
-    float PreviewEffortPhase = 0.f;
     if (bVerifySnowTrial && VisualIndex <= 13)
     {
         APereulkiCharacter* StreetPawn = Cast<APereulkiCharacter>(GetPawn());
@@ -420,9 +428,7 @@ void APereulkiController::NextVisualShot()
         }
         else if (VisualIndex >= 9 && VisualIndex <= 12)
         {
-            bStepWalkPreview = true;
-            bStepOk = SnowTrial->VerifyWalkBobStep(VisualIndex - 9, PosePos, PoseRot,
-                PreviewStepDist, PreviewSpeedScale, PreviewEffort, PreviewEffortPhase);
+            bStepOk = SnowTrial->VerifyWalkStep(VisualIndex - 9, PosePos, PoseRot);
         }
         else if (VisualIndex == 13)
         {
@@ -441,7 +447,7 @@ void APereulkiController::NextVisualShot()
         }
     }
 #endif
-    if (!bVerifyMenu || VisualIndex == 0)
+    if (!bVerifyMenu || VisualIndex == 0 || (Shot.bMainMenu && Shot.MenuCommand.IsNone() && Shot.ExpectedMenuPage == EPereulkiPage::Main))
     {
         SetPage(Shot.bMainMenu ? EPereulkiPage::Main : EPereulkiPage::Gameplay);
     }
@@ -498,31 +504,14 @@ void APereulkiController::NextVisualShot()
     {
         StreetPawn->SetActorLocationAndRotation(Shot.Position, FRotator(0, Shot.Rotation.Yaw, 0), false,
             nullptr, ETeleportType::TeleportPhysics);
-#if !UE_BUILD_SHIPPING
-        if (bStepWalkPreview)
-        {
-            StreetPawn->ApplySnowWalkStepPreview(PreviewStepDist, PreviewSpeedScale, PreviewEffort,
-                PreviewEffortPhase, VisualIndex == 9);
-            UE_LOG(LogTemp, Display, TEXT("PEREULKI_SNOW_TRIAL_QA WALK_BOB_CAM step=%d fov=%.1f bob_z=%.2fcm bob_y=%.2fcm roll=%.2fdeg"),
-                VisualIndex - 8, StreetPawn->GetActiveCameraFov(),
-                StreetPawn->GetWalkBobVerticalCm(), StreetPawn->GetWalkBobLateralCm(),
-                StreetPawn->GetWalkBobRollDeg());
-        }
-        else
-        {
-            StreetPawn->ResetViewMotion();
-            if (bVerifySnowTrial && SnowTrial && VisualIndex <= 13)
-            {
-                const bool bUsePushState = (VisualIndex == 1 || VisualIndex == 2 || VisualIndex == 6);
-                StreetPawn->SetSnowPushState(
-                    bUsePushState ? SnowTrial->GetMoveSpeedScale() : 1.0f,
-                    bUsePushState ? SnowTrial->GetPushEffort() : 0.0f,
-                    bUsePushState ? SnowTrial->GetEffortPhase() : 0.0f,
-                    VisualIndex <= 12);
-            }
-        }
-#else
         StreetPawn->ResetViewMotion();
+#if !UE_BUILD_SHIPPING
+        if (bVerifySnowTrial && SnowTrial && VisualIndex <= 13)
+        {
+            const bool bPushing = VisualIndex == 1 || VisualIndex == 2 || VisualIndex == 6 ||
+                (VisualIndex >= 9 && VisualIndex <= 12);
+            StreetPawn->SetSnowPushState(bPushing ? SnowTrial->GetMoveSpeedScale() : 1.0f, VisualIndex <= 12);
+        }
 #endif
     }
     SetControlRotation(Shot.Rotation);

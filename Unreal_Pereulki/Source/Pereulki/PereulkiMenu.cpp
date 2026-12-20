@@ -432,7 +432,6 @@ void UPereulkiWidget::BuildMenu()
     const bool bGameplay = Page == EPereulkiPage::Gameplay;
     const bool bPageChanged = DisplayedPage != static_cast<int32>(Page);
     bRefreshRequested = false;
-    Hud->SetVisibility(bGameplay ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
     Menu->SetVisibility(bGameplay ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
     if (Page != EPereulkiPage::Settings)
     {
@@ -493,7 +492,6 @@ void UPereulkiWidget::BuildMenu()
     {
         DiscardOutgoingPage();
         TransitionStarted = 0;
-        ProgressValue = 0;
         return;
     }
 
@@ -535,17 +533,10 @@ void UPereulkiWidget::BuildMenu()
                 AddButton(*Box, TEXT("Настройки"), TEXT("Settings"));
                 AddButton(*Box, TEXT("Сохранить и в меню"), TEXT("SaveMain"));
                 AddButton(*Box, TEXT("Выход"), TEXT("Quit"));
+                AddText(*Box, TEXT("Карта · © OpenStreetMap contributors"), 11, MenuPaper);
                 break;
             case EPereulkiPage::Settings:
                 BuildSettings(*Box);
-                break;
-            case EPereulkiPage::Summary:
-                AddText(*Box, TEXT("Остановка убрана"), 32, MenuPaper, true);
-                AddText(*Box, FString::Printf(TEXT("Предметов собрано    %d из %d"),
-                    Controller->GetCollectedCount(), Controller->GetLitterCount()), 19, MenuPaper);
-                AddText(*Box, FString::Printf(TEXT("Полных пакетов    %d"), Controller->GetBagsPlaced()), 19, MenuPaper);
-                AddText(*Box, FString::Printf(TEXT("Награда    +%d ₽"), Controller->GetReward()), 20, Amber, true);
-                AddButton(*Box, TEXT("Продолжить прогулку"), TEXT("Resume"), true);
                 break;
             default:
                 break;

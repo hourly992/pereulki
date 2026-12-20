@@ -47,8 +47,7 @@ public:
     bool VerifyBladeFullNoAutoThrow(FVector& OutCameraPos, FRotator& OutCameraRot);
     bool VerifyLiftedFullScoop(FVector& OutCameraPos, FRotator& OutCameraRot);
     bool VerifyManualLiftThrowLeft(FVector& OutCameraPos, FRotator& OutCameraRot);
-    bool VerifyWalkBobStep(int32 StepIndex, FVector& OutPawnPos, FRotator& OutViewRot,
-        float& OutStepDistCm, float& OutSpeedScale, float& OutEffort, float& OutEffortPhase);
+    bool VerifyWalkStep(int32 StepIndex, FVector& OutPawnPos, FRotator& OutViewRot);
     bool VerifyGrowingLeftPile();
 #endif
 

@@ -3502,11 +3502,10 @@ bool APereulkiSnowTrial::VerifyManualLiftThrowLeft(FVector& OutCameraPos, FRotat
     return bOk;
 }
 
-bool APereulkiSnowTrial::VerifyWalkBobStep(int32 StepIndex, FVector& OutPawnPos, FRotator& OutViewRot,
-    float& OutStepDistCm, float& OutSpeedScale, float& OutEffort, float& OutEffortPhase)
+bool APereulkiSnowTrial::VerifyWalkStep(int32 StepIndex, FVector& OutPawnPos, FRotator& OutViewRot)
 {
     // Серия из 4 последовательных фаз шага при толкании лопаты в снег на соседней полосе (X=1346):
-    // шаг короче (76 см цикл = 38 см/шаг), покачивание тяжелее, снег постепенно заезжает на ковш!
+    // шаг короче (76 см цикл = 38 см/шаг), снег постепенно заезжает на ковш!
     const double LaneX = 1346.0;
     const FRotator WalkView(-35.f, -90.f, 0.f);
     if (StepIndex == 0)
@@ -3540,14 +3539,9 @@ bool APereulkiSnowTrial::VerifyWalkBobStep(int32 StepIndex, FVector& OutPawnPos,
 
     OutPawnPos = FVector(LaneX, CurY, GroundAt(FVector2D(LaneX, FMath::Min(CurY, 1185.0))) + 90.0);
     OutViewRot = WalkView;
-    OutStepDistCm = 19.0f;
-    OutSpeedScale = CurrentSpeedScale;
-    OutEffort = CurrentPushEffort;
-    OutEffortPhase = EffortPhase;
-
     const bool bOk = CurrentSpeedScale < 0.65f && CurrentPushEffort > 0.35f &&
         BladeSnowMesh && BladeSnowMesh->IsVisible() && SmoothFillRatio > 0.05f;
-    UE_LOG(LogTemp, Display, TEXT("PEREULKI_SNOW_TRIAL_QA %s walk_bob_step_%d y=%.1f speed=%.2f effort=%.2f smooth_fill=%.0f%% raw_fill=%.0f%%"),
+    UE_LOG(LogTemp, Display, TEXT("PEREULKI_SNOW_TRIAL_QA %s walk_step_%d y=%.1f speed=%.2f effort=%.2f smooth_fill=%.0f%% raw_fill=%.0f%%"),
         bOk ? TEXT("PASS") : TEXT("FAIL"), StepIndex + 1, CurY, CurrentSpeedScale, CurrentPushEffort,
         SmoothFillRatio * 100.f, GetBladeFillRatio() * 100.f);
     return bOk;
