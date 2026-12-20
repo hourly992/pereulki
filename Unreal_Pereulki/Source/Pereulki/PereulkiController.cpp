@@ -207,17 +207,31 @@ void APereulkiController::EnterSnowTrial()
 
 void APereulkiController::UpdateSnowTrial(float DeltaSeconds)
 {
-    const APawn* StreetPawn = GetPawn();
+    APereulkiCharacter* StreetPawn = Cast<APereulkiCharacter>(GetPawn());
     const bool bNear = StreetPawn && APereulkiSnowTrial::IsNear(StreetPawn->GetActorLocation());
-    if ((bNear && EnsureSnowTrial()) || SnowTrial)
+    if (EnsureSnowTrial())
     {
         FVector Eye;
         FRotator View;
         GetPlayerViewPoint(Eye, View);
-        const bool bLeft = bNear && IsInputKeyDown(EKeys::LeftMouseButton);
-        const bool bRight = bNear && IsInputKeyDown(EKeys::RightMouseButton);
-        const int32 Side = bLeft != bRight ? (bLeft ? -1 : 1) : 0;
-        SnowTrial->Advance(DeltaSeconds, Eye, View, Side);
+        const FVector PawnPos = StreetPawn ? StreetPawn->GetActorLocation() : Eye - FVector(0, 0, 72.0);
+        const float ForwardInput = StreetPawn ? StreetPawn->GetForwardInput() : 0.0f;
+        const bool bPushHeld = bNear && IsInputKeyDown(EKeys::LeftMouseButton);
+        const bool bManualThrowClick = bNear && WasInputKeyJustPressed(EKeys::RightMouseButton);
+        SnowTrial->Advance(DeltaSeconds, PawnPos, Eye, View, ForwardInput,
+            LastMouseDeltaX, LastMouseDeltaY, bPushHeld, bManualThrowClick);
+        if (StreetPawn)
+        {
+            StreetPawn->SetSnowPushState(
+                SnowTrial->GetMoveSpeedScale(),
+                SnowTrial->GetPushEffort(),
+                SnowTrial->GetEffortPhase(),
+                bNear);
+        }
+    }
+    else if (StreetPawn)
+    {
+        StreetPawn->SetSnowPushState(1.0f, 0.0f, 0.0f, false);
     }
 }
 
@@ -254,6 +268,8 @@ void APereulkiController::UpdateMovement()
         float MouseX = 0;
         float MouseY = 0;
         GetInputMouseDelta(MouseX, MouseY);
+        LastMouseDeltaX = MouseX;
+        LastMouseDeltaY = MouseY;
         FRotator Rotation = GetControlRotation();
         Rotation.Yaw = FRotator::NormalizeAxis(Rotation.Yaw + MouseX * MouseSensitivity * 0.10f);
         Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) +
@@ -604,7 +620,15 @@ FText APereulkiController::GetPickupPrompt() const
     if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()) &&
         SnowTrial->HasLooseSnow())
     {
-        return FText::FromString(TEXT("Удерживайте кнопку мыши и ведите лопатой по снегу"));
+        if (SnowTrial->IsLiftedWithSnow())
+        {
+            return FText::FromString(TEXT("Махните мышью влево — сбросить снег в боковую кучу"));
+        }
+        if (SnowTrial->IsBladeFull())
+        {
+            return FText::FromString(TEXT("Лопата полная — поднимите мышью вверх и бросьте влево"));
+        }
+        return FText::FromString(TEXT("Идите вперёд — толкайте снег лопатой"));
     }
     if (BagItems == BagCapacity && !bDroppingBag && FullAge > 0.55f)
     {
@@ -617,9 +641,12 @@ FText APereulkiController::GetSnowTrialToolText() const
 {
     if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()))
     {
-        return SnowTrial->HasLooseSnow()
-            ? FText::FromString(TEXT("Лопата    •    ЛКМ ←    → ПКМ"))
-            : FText::FromString(TEXT("Рыхлый снег убран"));
+        if (!SnowTrial->HasLooseSnow())
+        {
+            return FText::FromString(TEXT("Дорожка расчищена"));
+        }
+        return FText::FromString(FString::Printf(TEXT("Лопата  •  %d%%"),
+            FMath::RoundToInt(SnowTrial->GetBladeFillRatio() * 100.0f)));
     }
     return FText::GetEmpty();
 }

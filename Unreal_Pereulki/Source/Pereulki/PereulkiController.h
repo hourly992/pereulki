@@ -136,6 +136,8 @@ private:
     float MusicVolume = 0.75f;
     float EffectsVolume = 1.0f;
     float MouseSensitivity = 1.0f;
+    float LastMouseDeltaX = 0.0f;
+    float LastMouseDeltaY = 0.0f;
     double BootHour = 16.8;
     bool bComplete = false;
     bool bSummaryDismissed = false;
