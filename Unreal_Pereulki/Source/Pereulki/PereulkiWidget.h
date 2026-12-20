@@ -17,7 +17,6 @@ class UCanvasPanel;
 class UGameViewportClient;
 class UImage;
 class UMaterialInterface;
-class UProgressBar;
 class USlider;
 class UTextBlock;
 class UTexture2D;
@@ -92,28 +91,10 @@ private:
     TObjectPtr<UCanvasPanel> Menu;
 
     UPROPERTY()
-    TObjectPtr<UCanvasPanel> Hud;
-
-    UPROPERTY()
     TObjectPtr<UPereulkiSignaturePad> Signature;
 
     UPROPERTY()
-    TObjectPtr<UTextBlock> Prompt;
-
-    UPROPERTY()
-    TObjectPtr<UTextBlock> Objective;
-
-    UPROPERTY()
-    TObjectPtr<UTextBlock> ObjectiveDetail;
-
-    UPROPERTY()
-    TObjectPtr<UTextBlock> Tools;
-
-    UPROPERTY()
     TObjectPtr<UTextBlock> Notice;
-
-    UPROPERTY()
-    TObjectPtr<UProgressBar> Progress;
 
     UPROPERTY()
     TObjectPtr<UImage> MenuBackdrop;
@@ -211,7 +192,6 @@ private:
     double TransitionStarted = 0;
     bool bFrontMenu = false;
     bool bUpdateMenuLayout = true;
-    float ProgressValue = 0;
     bool bRefreshRequested = true;
     float PenLift = 0.0f;
     float PenContact = 0.0f;
@@ -224,8 +204,6 @@ private:
         float Width, FLinearColor Colour, bool bBlur = false);
     void AddText(UVerticalBox& Box, const FString& Value, int32 Size, FLinearColor Colour, bool bBold = false);
     void AddButton(UVerticalBox& Box, const FString& Label, FName Action, bool bPrimary = false);
-    void BuildHud();
-    void UpdateHud(float DeltaSeconds);
     void BuildMenu();
     void BuildFrontMenu();
     void BuildFrontTab(EPereulkiPage Page);

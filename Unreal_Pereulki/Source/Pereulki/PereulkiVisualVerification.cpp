@@ -100,20 +100,52 @@ void APereulkiController::BeginVisualVerification()
     StreetPawn->GetCharacterMovement()->DisableMovement();
     const FVector Start = Arrival.GetLocation();
     const FRotator StartView = Arrival.Rotator();
+    EnsureSnowTrial();
     bVerifySnowTrial = FParse::Param(FCommandLine::Get(), TEXT("PereulkiSnowTrialQA"));
     if (bVerifySnowTrial)
     {
-        if (!EnsureSnowTrial() || !SnowTrial->HasLooseSnow())
+        if (!SnowTrial || !SnowTrial->HasLooseSnow())
         {
             FinishVisualVerification(false);
             return;
         }
-        const FVector Camera(1370, 1215, 116);
-        const FRotator View(-29, -104, 0);
+        for (const TCHAR* Name : { TEXT("r.ScreenPercentage"), TEXT("r.SecondaryScreenPercentage.GameViewport") })
+        {
+            if (IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(Name))
+            {
+                Variable->Set(100.0f, ECVF_SetByCode);
+            }
+        }
         VisualShots = {
-            {TEXT("01_before"), Camera, View, 13.f},
-            {TEXT("02_during"), Camera, View, 13.f},
-            {TEXT("03_after"), Camera, View, 13.f},
+            { TEXT("01_irregular_snow_before"), FVector(1260, 1267, 102), FRotator(-33, -90, 0), 13.f, false, false },
+            { TEXT("02_push_ragged_strip"), FVector(1260, 1200, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("03_edge_crumbling_live"), FVector(1334, 1105, 68), FRotator(-32, -135, 0), 13.f, false, false },
+            { TEXT("04_preset_light_slabs"), FVector(1260, 1175, 102), FRotator(-24, -90, 0), 13.f, false, false },
+            { TEXT("05_preset_mid_asym_left"), FVector(1260, 1175, 102), FRotator(-24, -90, 0), 13.f, false, false },
+            { TEXT("06_preset_heavy_drift"), FVector(1260, 1175, 102), FRotator(-24, -90, 0), 13.f, false, false },
+            { TEXT("07_full_scoop_ground"), FVector(1260, 1140, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("08_lifted_full_scoop"), FVector(1260, 1140, 102), FRotator(-11, -90, 0), 13.f, false, false },
+            { TEXT("09_manual_throw_left"), FVector(1260, 1140, 102), FRotator(-13, -118, 0), 13.f, false, false },
+            { TEXT("10_walk_step_1"), FVector(1346, 1245, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("11_walk_step_2"), FVector(1346, 1226, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("12_walk_step_3"), FVector(1346, 1207, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("13_walk_step_4"), FVector(1346, 1188, 102), FRotator(-35, -90, 0), 13.f, false, false },
+            { TEXT("14_cleared_crust_and_pile"), FVector(1268, 1178, 112), FRotator(-24, -122, 0), 13.f, false, false },
+            { TEXT("15_control_main_street"), FVector(-652.4, -3020.6, 95.4), FRotator(-6.4, 151.77, 0), 13.f, false, false },
+            { TEXT("16_control_lawn"), FVector(-5635, -2440, 89), FRotator(-19.3, -150.8, 0), 13.f, false, false },
+        };
+        NextVisualShot();
+        return;
+    }
+    if (FParse::Param(FCommandLine::Get(), TEXT("PereulkiCleanViewQA")))
+    {
+        using Page = EPereulkiPage;
+        bVerifyMenu = true;
+        VisualShots = {
+            { TEXT("01_street"), Start, StartView, 13.f, false, true, NAME_None, Page::Gameplay },
+            { TEXT("02_pause"), Start, StartView, 13.f, false, true, TEXT("Pause"), Page::Pause },
+            { TEXT("03_resume"), Start, StartView, 13.f, false, true, TEXT("Back"), Page::Gameplay },
+            { TEXT("04_main"), Start, StartView, 13.f, true, false, NAME_None, Page::Main }
         };
         NextVisualShot();
         return;
@@ -344,15 +376,78 @@ void APereulkiController::NextVisualShot()
         FinishVisualVerification(true);
         return;
     }
-    const FVisualShot& Shot = VisualShots[VisualIndex];
+    FVisualShot Shot = VisualShots[VisualIndex];
 #if !UE_BUILD_SHIPPING
-    if (bVerifySnowTrial && VisualIndex == 2 && !SnowTrial->VerifyCompletion())
+    if (bVerifySnowTrial && VisualIndex <= 13)
     {
-        FinishVisualVerification(false);
-        return;
+        APereulkiCharacter* StreetPawn = Cast<APereulkiCharacter>(GetPawn());
+        FVector PosePos = Shot.Position;
+        FRotator PoseRot = Shot.Rotation;
+        bool bStepOk = true;
+
+        if (VisualIndex == 0)
+        {
+            if (StreetPawn)
+            {
+                SnowTrial->SetStandingPose(*StreetPawn, FVector2D(1260.0, 1267.0));
+                PosePos = StreetPawn->GetActorLocation();
+            }
+            bStepOk = SnowTrial->VerifyShovelBefore(PosePos, PoseRot);
+        }
+        else if (VisualIndex == 1)
+        {
+            bStepOk = SnowTrial->VerifyHitboxPrecision(PosePos, PoseRot);
+        }
+        else if (VisualIndex == 2)
+        {
+            bStepOk = SnowTrial->VerifyEdgeCrumblingLive(PosePos, PoseRot);
+        }
+        else if (VisualIndex == 3)
+        {
+            bStepOk = SnowTrial->VerifyPresetShowcase(1, 0.24f, 0.96f, PosePos, PoseRot);
+        }
+        else if (VisualIndex == 4)
+        {
+            bStepOk = SnowTrial->VerifyPresetShowcase(4, 0.50f, 0.96f, PosePos, PoseRot);
+        }
+        else if (VisualIndex == 5)
+        {
+            bStepOk = SnowTrial->VerifyPresetShowcase(7, 0.78f, 0.96f, PosePos, PoseRot);
+        }
+        else if (VisualIndex == 6)
+        {
+            bStepOk = SnowTrial->VerifyBladeFullNoAutoThrow(PosePos, PoseRot);
+        }
+        else if (VisualIndex == 7)
+        {
+            bStepOk = SnowTrial->VerifyLiftedFullScoop(PosePos, PoseRot);
+        }
+        else if (VisualIndex == 8)
+        {
+            bStepOk = SnowTrial->VerifyManualLiftThrowLeft(PosePos, PoseRot);
+        }
+        else if (VisualIndex >= 9 && VisualIndex <= 12)
+        {
+            bStepOk = SnowTrial->VerifyWalkStep(VisualIndex - 9, PosePos, PoseRot);
+        }
+        else if (VisualIndex == 13)
+        {
+            bStepOk = SnowTrial->VerifyGrowingLeftPile();
+        }
+
+        if (!bStepOk)
+        {
+            FinishVisualVerification(false);
+            return;
+        }
+        if (VisualIndex <= 12)
+        {
+            Shot.Position = PosePos;
+            Shot.Rotation = PoseRot;
+        }
     }
 #endif
-    if (!bVerifyMenu || VisualIndex == 0)
+    if (!bVerifyMenu || VisualIndex == 0 || (Shot.bMainMenu && Shot.MenuCommand.IsNone() && Shot.ExpectedMenuPage == EPereulkiPage::Main))
     {
         SetPage(Shot.bMainMenu ? EPereulkiPage::Main : EPereulkiPage::Gameplay);
     }
@@ -410,6 +505,14 @@ void APereulkiController::NextVisualShot()
         StreetPawn->SetActorLocationAndRotation(Shot.Position, FRotator(0, Shot.Rotation.Yaw, 0), false,
             nullptr, ETeleportType::TeleportPhysics);
         StreetPawn->ResetViewMotion();
+#if !UE_BUILD_SHIPPING
+        if (bVerifySnowTrial && SnowTrial && VisualIndex <= 13)
+        {
+            const bool bPushing = VisualIndex == 1 || VisualIndex == 2 || VisualIndex == 6 ||
+                (VisualIndex >= 9 && VisualIndex <= 12);
+            StreetPawn->SetSnowPushState(bPushing ? SnowTrial->GetMoveSpeedScale() : 1.0f, VisualIndex <= 12);
+        }
+#endif
     }
     SetControlRotation(Shot.Rotation);
     if (PlayerCameraManager)
@@ -496,19 +599,6 @@ void APereulkiController::TickVisualVerification()
         UE_LOG(LogTemp, Display, TEXT("PEREULKI_VISUAL_QA supplied surface textures fully resident for %s"),
             *VisualShots[VisualIndex].Name);
     }
-#if !UE_BUILD_SHIPPING
-    if (bVerifySnowTrial && VisualIndex == 1)
-    {
-        FVector Eye;
-        FRotator View;
-        GetPlayerViewPoint(Eye, View);
-        if (!SnowTrial->VerifyStroke(Eye))
-        {
-            FinishVisualVerification(false);
-            return;
-        }
-    }
-#endif
 
     FrameSamples.Sort();
     const double Mean = Average(FrameSamples);

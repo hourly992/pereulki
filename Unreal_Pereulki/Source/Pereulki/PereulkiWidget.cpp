@@ -6,7 +6,6 @@
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
-#include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
@@ -20,7 +19,6 @@
 namespace
 {
     const FLinearColor Paper(0.96f, 0.92f, 0.84f);
-    const FLinearColor Secondary(0.68f, 0.65f, 0.57f);
     const FLinearColor Ink(0.055f, 0.087f, 0.14f);
     const FLinearColor Glass(0.038f, 0.052f, 0.067f, 0.83f);
     const FLinearColor Orange(0.99f, 0.46f, 0.145f);
@@ -79,14 +77,10 @@ TSharedRef<SWidget> UPereulkiWidget::RebuildWidget()
     {
         Root = WidgetTree->ConstructWidget<UCanvasPanel>();
         WidgetTree->RootWidget = Root;
-        Hud = WidgetTree->ConstructWidget<UCanvasPanel>();
         Menu = WidgetTree->ConstructWidget<UCanvasPanel>();
-        Fill(*Root, Hud);
         Fill(*Root, Menu);
         Root->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
         Menu->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-        Hud->SetVisibility(ESlateVisibility::HitTestInvisible);
-        BuildHud();
         BuildMenu();
     }
     return Super::RebuildWidget();
@@ -159,54 +153,6 @@ void UPereulkiWidget::AddButton(UVerticalBox& Box, const FString& Label, const F
     SetRow(Box, Button, FMargin(0, 3));
 }
 
-void UPereulkiWidget::BuildHud()
-{
-    UVerticalBox* ObjectiveCard = MakeCard(*Hud, FVector2D(1, 0), FVector2D(1, 0), FVector2D(-26, 23), 300,
-        FLinearColor(0.54f, 0.154f, 0.045f, 0.86f), true);
-    AddText(*ObjectiveCard, TEXT("ПЕРВАЯ СМЕНА"), 11, FLinearColor(1, 0.69f, 0.43f), true);
-    Objective = MakeText(TEXT("Убрать у остановки"), 23, Paper, true);
-    SetRow(*ObjectiveCard, Objective, FMargin(0, 2));
-    ObjectiveDetail = MakeText(TEXT(""), 15, Paper);
-    SetRow(*ObjectiveCard, ObjectiveDetail, FMargin(0, 2));
-    Progress = WidgetTree->ConstructWidget<UProgressBar>();
-    Progress->SetFillColorAndOpacity(FLinearColor(1, 0.63f, 0.33f));
-    SetRow(*ObjectiveCard, Progress, FMargin(0, 7, 0, 0));
-
-    UVerticalBox* ToolCard = MakeCard(*Hud, FVector2D(0.5, 1), FVector2D(0.5, 1), FVector2D(0, -27), 306,
-        FLinearColor(0.027f, 0.050f, 0.065f, 0.77f), true);
-    Tools = MakeText(TEXT("Пакет    •    0 / 4"), 19, Paper, true);
-    Tools->SetJustification(ETextJustify::Center);
-    SetRow(*ToolCard, Tools, FMargin(0));
-
-    Prompt = MakeText(TEXT(""), 17, Paper, true);
-    Prompt->SetShadowOffset(FVector2D(1, 2));
-    Prompt->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.85f));
-    Place(*Hud, Prompt, FVector2D(0.5, 1), FVector2D(0.5, 1), FVector2D(0, -100));
-    UTextBlock* Crosshair = MakeText(TEXT("•"), 19, FLinearColor(0.95f, 0.94f, 0.88f, 0.89f), true);
-    Place(*Hud, Crosshair, FVector2D(0.5, 0.5), FVector2D(0.5, 0.5), FVector2D::ZeroVector);
-    UTextBlock* Credit = MakeText(TEXT("Карта · © OpenStreetMap contributors"), 10, Secondary);
-    Place(*Hud, Credit, FVector2D(1, 1), FVector2D(1, 1), FVector2D(-22, -18));
-}
-
-void UPereulkiWidget::UpdateHud(const float DeltaSeconds)
-{
-    if (APereulkiController* Controller = StreetController())
-    {
-        const int32 Count = Controller->GetLitterCount();
-        const int32 Collected = Controller->GetCollectedCount();
-        const float Target = Count > 0 ? static_cast<float>(Collected) / Count : 0;
-        ProgressValue = FMath::FInterpTo(ProgressValue, Target, DeltaSeconds, 8);
-        Progress->SetPercent(ProgressValue);
-        Objective->SetText(FText::FromString(Controller->IsComplete() ?
-            TEXT("Остановка убрана") : TEXT("Убрать у остановки")));
-        ObjectiveDetail->SetText(FText::FromString(FString::Printf(TEXT("Собрано %d из %d"), Collected, Count)));
-        const FText LocalTool = Controller->GetSnowTrialToolText();
-        Tools->SetText(LocalTool.IsEmpty() ? FText::FromString(FString::Printf(TEXT("Пакет    •    %d / %d   [%s]"),
-            Controller->GetBagItems(), APereulkiController::BagCapacity, TEXT("E"))) : LocalTool);
-        Prompt->SetText(Controller->GetPickupPrompt());
-    }
-}
-
 bool UPereulkiWidget::HasSignature() const
 {
     return Signature && Signature->HasSignature();
@@ -259,10 +205,6 @@ void UPereulkiWidget::NativeTick(const FGeometry& Geometry, const float DeltaSec
     }
     UpdateMenu(Geometry, DeltaSeconds);
     UpdateEmploymentPen(DeltaSeconds);
-    if (Hud && Hud->IsVisible())
-    {
-        UpdateHud(DeltaSeconds);
-    }
     if (Notice)
     {
         if (const APereulkiController* Controller = StreetController())

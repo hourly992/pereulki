@@ -35,7 +35,7 @@ namespace
     constexpr float HeldScale = 0.44f;
     constexpr float GroundScale = 0.86f;
     constexpr int32 ShiftPay = 120;
-    constexpr int32 OutlineStencil = 252;
+    constexpr float MouseDegreesPerUnit = 0.15f;
 
     template <typename ObjectType>
     ObjectType* LoadGameplayAsset(const TCHAR* Name)
@@ -207,17 +207,27 @@ void APereulkiController::EnterSnowTrial()
 
 void APereulkiController::UpdateSnowTrial(float DeltaSeconds)
 {
-    const APawn* StreetPawn = GetPawn();
+    APereulkiCharacter* StreetPawn = Cast<APereulkiCharacter>(GetPawn());
     const bool bNear = StreetPawn && APereulkiSnowTrial::IsNear(StreetPawn->GetActorLocation());
-    if ((bNear && EnsureSnowTrial()) || SnowTrial)
+    if (EnsureSnowTrial())
     {
         FVector Eye;
         FRotator View;
         GetPlayerViewPoint(Eye, View);
-        const bool bLeft = bNear && IsInputKeyDown(EKeys::LeftMouseButton);
-        const bool bRight = bNear && IsInputKeyDown(EKeys::RightMouseButton);
-        const int32 Side = bLeft != bRight ? (bLeft ? -1 : 1) : 0;
-        SnowTrial->Advance(DeltaSeconds, Eye, View, Side);
+        const FVector PawnPos = StreetPawn ? StreetPawn->GetActorLocation() : Eye - FVector(0, 0, 72.0);
+        const float ForwardInput = StreetPawn ? StreetPawn->GetForwardInput() : 0.0f;
+        const bool bPushHeld = bNear && IsInputKeyDown(EKeys::LeftMouseButton);
+        const bool bManualThrowClick = bNear && WasInputKeyJustPressed(EKeys::RightMouseButton);
+        SnowTrial->Advance(DeltaSeconds, PawnPos, Eye, View, ForwardInput,
+            LastMouseDeltaX, LastMouseDeltaY, bPushHeld, bManualThrowClick);
+        if (StreetPawn)
+        {
+            StreetPawn->SetSnowPushState(SnowTrial->GetMoveSpeedScale(), bNear);
+        }
+    }
+    else if (StreetPawn)
+    {
+        StreetPawn->SetSnowPushState(1.0f, false);
     }
 }
 
@@ -239,6 +249,15 @@ bool APereulkiController::QueueAimedLitter()
     return true;
 }
 
+FRotator APereulkiController::MouseLook(FRotator Rotation, const float MouseX, const float MouseY) const
+{
+    const float Scale = MouseSensitivity * MouseDegreesPerUnit;
+    Rotation.Yaw = FRotator::NormalizeAxis(Rotation.Yaw + MouseX * Scale);
+    Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) + MouseY * Scale, -85.0, 85.0);
+    Rotation.Roll = 0;
+    return Rotation;
+}
+
 void APereulkiController::UpdateMovement()
 {
     if (APereulkiCharacter* StreetPawn = Cast<APereulkiCharacter>(GetPawn()))
@@ -254,12 +273,9 @@ void APereulkiController::UpdateMovement()
         float MouseX = 0;
         float MouseY = 0;
         GetInputMouseDelta(MouseX, MouseY);
-        FRotator Rotation = GetControlRotation();
-        Rotation.Yaw = FRotator::NormalizeAxis(Rotation.Yaw + MouseX * MouseSensitivity * 0.10f);
-        Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) +
-            MouseY * MouseSensitivity * 0.10f, -85.0f, 85.0f);
-        Rotation.Roll = 0;
-        SetControlRotation(Rotation);
+        LastMouseDeltaX = MouseX;
+        LastMouseDeltaY = MouseY;
+        SetControlRotation(MouseLook(GetControlRotation(), MouseX, MouseY));
     }
 }
 
@@ -317,32 +333,7 @@ int32 APereulkiController::TraceLitter(const float Reach) const
 
 void APereulkiController::SetAimedItem(const int32 Index)
 {
-    if (Index == AimedItem)
-    {
-        return;
-    }
-    const auto Outline = [this](const int32 Id, const bool bEnabled)
-    {
-        if (Litter.IsValidIndex(Id))
-        {
-            if (AActor* Actor = Litter[Id].Actor.Get())
-            {
-                TInlineComponentArray<UMeshComponent*> Meshes(Actor);
-                for (UMeshComponent* Mesh : Meshes)
-                {
-                    Mesh->SetCustomDepthStencilValue(OutlineStencil);
-                    Mesh->SetRenderCustomDepth(bEnabled);
-                }
-            }
-        }
-    };
-    Outline(AimedItem, false);
     AimedItem = Index;
-    Outline(AimedItem, true);
-    if (APereulkiEnvironment* Environment = FindEnvironment())
-    {
-        Environment->SetPickupOutlineEnabled(AimedItem != INDEX_NONE);
-    }
 }
 
 void APereulkiController::SetLitterVisible(FLitter& Item, const bool bVisible)
@@ -453,7 +444,6 @@ void APereulkiController::TickShift(const float DeltaSeconds)
             HeldBag->Destroy();
             HeldBag = nullptr;
         }
-        SetPage(EPereulkiPage::Summary);
     }
 }
 
@@ -604,7 +594,15 @@ FText APereulkiController::GetPickupPrompt() const
     if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()) &&
         SnowTrial->HasLooseSnow())
     {
-        return FText::FromString(TEXT("Удерживайте кнопку мыши и ведите лопатой по снегу"));
+        if (SnowTrial->IsLiftedWithSnow())
+        {
+            return FText::FromString(TEXT("Махните мышью влево — сбросить снег в боковую кучу"));
+        }
+        if (SnowTrial->IsBladeFull())
+        {
+            return FText::FromString(TEXT("Лопата полная — поднимите мышью вверх и бросьте влево"));
+        }
+        return FText::FromString(TEXT("Идите вперёд — толкайте снег лопатой"));
     }
     if (BagItems == BagCapacity && !bDroppingBag && FullAge > 0.55f)
     {
@@ -617,9 +615,12 @@ FText APereulkiController::GetSnowTrialToolText() const
 {
     if (SnowTrial && GetPawn() && APereulkiSnowTrial::IsNear(GetPawn()->GetActorLocation()))
     {
-        return SnowTrial->HasLooseSnow()
-            ? FText::FromString(TEXT("Лопата    •    ЛКМ ←    → ПКМ"))
-            : FText::FromString(TEXT("Рыхлый снег убран"));
+        if (!SnowTrial->HasLooseSnow())
+        {
+            return FText::FromString(TEXT("Дорожка расчищена"));
+        }
+        return FText::FromString(FString::Printf(TEXT("Лопата  •  %d%%"),
+            FMath::RoundToInt(SnowTrial->GetBladeFillRatio() * 100.0f)));
     }
     return FText::GetEmpty();
 }
@@ -718,7 +719,7 @@ UPereulkiSessionSave* APereulkiController::MakeSaveRecord()
     Record->Reward = Reward;
     Record->Hour = GetHour();
     Record->bComplete = bComplete;
-    Record->bSummaryDismissed = bSummaryDismissed;
+    Record->bSummaryDismissed = bComplete; // Older builds must not reopen a completed shift.
     return Record;
 }
 
@@ -756,7 +757,6 @@ void APereulkiController::StartSession(const int32 Slot, const UPereulkiSessionS
     BagItems = Save ? Save->BagItems : 0;
     Reward = Save ? Save->Reward : 0;
     bComplete = Save && Save->bComplete;
-    bSummaryDismissed = Save && Save->bSummaryDismissed;
     for (FLitter& Item : Litter)
     {
         if (AActor* Actor = Item.Actor.Get())
@@ -795,7 +795,7 @@ void APereulkiController::StartSession(const int32 Slot, const UPereulkiSessionS
         UpdateBagPose();
     }
     PlayCue(EnterSound);
-    SetPage(bComplete && !bSummaryDismissed ? EPereulkiPage::Summary : EPereulkiPage::Gameplay);
+    SetPage(EPereulkiPage::Gameplay);
     if (!Save && ActiveSlot != INDEX_NONE)
     {
         SaveSession();
@@ -956,9 +956,8 @@ void APereulkiController::ExecuteCommand(const FName Action)
     {
         Notice = FText::FromString(TEXT("Выберите слот и оставьте подпись мышью"));
     }
-    else if (Action == TEXT("Resume") || (Action == TEXT("Back") && Page == EPereulkiPage::Summary))
+    else if (Action == TEXT("Resume"))
     {
-        bSummaryDismissed |= Page == EPereulkiPage::Summary;
         SetPage(EPereulkiPage::Gameplay);
     }
     else if (Action == TEXT("Back"))

@@ -49,6 +49,15 @@ void APereulkiController::RunGameplayVerification()
     if (StreetPawn && Litter.Num() == 12)
     {
         StartSession(INDEX_NONE, nullptr);
+        const FRotator Look = MouseLook(FRotator::ZeroRotator, 20.0f, -10.0f);
+        Check(FMath::IsNearlyEqual(Look.Yaw, 3.0 * MouseSensitivity, 0.0001) &&
+            FMath::IsNearlyEqual(Look.Pitch, -1.5 * MouseSensitivity, 0.0001) &&
+            MouseLook(FRotator::ZeroRotator, 0, 10000).Pitch == 85.0,
+            TEXT("mouse look 0.15 degrees per unit on both axes with pitch limit"));
+        ExecuteCommand(TEXT("Pause"));
+        Check(Page == EPereulkiPage::Pause && bShowMouseCursor, TEXT("pause shows cursor"));
+        ExecuteCommand(TEXT("Back"));
+        Check(Page == EPereulkiPage::Gameplay && !bShowMouseCursor, TEXT("resume captures mouse"));
         const FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(PereulkiQAGround), true, StreetPawn);
         const double Capsule = StreetPawn->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
         constexpr double CameraAbovePivot = 72.0;
@@ -134,7 +143,7 @@ void APereulkiController::RunGameplayVerification()
         }
         Check(CollectedIds.Num() == 12, TEXT("all 12 pickups via traced camera targets"));
         Check(PlacedBagTransforms.Num() == 3 && BagItems == 0, TEXT("three full bags landed on verified surfaces"));
-        Check(bComplete && Reward == 120 && Page == EPereulkiPage::Summary, TEXT("summary and 120-rouble reward"));
+        Check(bComplete && Reward == 120 && Page == EPereulkiPage::Gameplay, TEXT("uninterrupted gameplay and 120-rouble reward"));
         UE_LOG(LogTemp, Display, TEXT("PEREULKI_GAMEPLAY_QA collected=%d bags=%d reward=%d"),
             CollectedIds.Num(), PlacedBagTransforms.Num(), Reward);
 
@@ -150,7 +159,7 @@ void APereulkiController::RunGameplayVerification()
         {
             StartSession(INDEX_NONE, Deserialized);
             Check(CollectedIds.Num() == 12 && PlacedBagActors.Num() == 3 && bComplete &&
-                Page == EPereulkiPage::Summary, TEXT("persisted shift and bag actors restored"));
+                Page == EPereulkiPage::Gameplay, TEXT("persisted shift and bag actors restored"));
         }
     }
     FPlatformMisc::RequestExitWithStatus(false, Failures == 0 ? 0 : 2, TEXT("PereulkiGameplayVerification"));

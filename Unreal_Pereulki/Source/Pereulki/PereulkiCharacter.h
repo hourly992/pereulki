@@ -15,6 +15,9 @@ public:
     APereulkiCharacter();
     virtual void Tick(float DeltaSeconds) override;
     void Walk(const FVector2D& Direction, bool bRun);
+    void SetSnowPushState(float InSpeedScale, bool bInShovelMode);
+    float GetForwardInput() const { return LastForwardInput; }
+    float GetActiveCameraFov() const;
     void ResetViewMotion();
     UCameraComponent* GetView() const { return View; }
 
@@ -22,10 +25,9 @@ private:
     UPROPERTY(VisibleAnywhere)
     TObjectPtr<UCameraComponent> View;
 
-    FVector PreviousPosition = FVector::ZeroVector;
-    float BobPhase = 0;
-    float BobEnvelope = 0;
-    float RunEnvelope = 0;
-    bool bMotionRequested = false;
+    float SnowCameraBlend = 0.0f;
+    float LastForwardInput = 0;
+    float SnowSpeedScale = 1.0f;
     bool bRunRequested = false;
+    bool bShovelModeActive = false;
 };

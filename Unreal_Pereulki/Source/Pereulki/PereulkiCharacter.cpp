@@ -8,6 +8,12 @@ namespace
     constexpr float WalkSpeed = 400.0f;
     constexpr float RunSpeed = 620.0f;
     constexpr double EyeHeight = 72.0;
+    constexpr float ShovelFovDeg = 74.0f; // Естественный взгляд глазами на лопату без «рыбьего глаза»
+    float DefaultStreetFovDeg()
+    {
+        return 2.0f * FMath::RadiansToDegrees(FMath::Atan(
+            FMath::Tan(FMath::DegreesToRadians(32.0f)) * (16.0f / 9.0f)));
+    }
 }
 
 APereulkiCharacter::APereulkiCharacter()
@@ -26,27 +32,50 @@ APereulkiCharacter::APereulkiCharacter()
     View = CreateDefaultSubobject<UCameraComponent>(TEXT("StreetView"));
     View->SetupAttachment(GetCapsuleComponent());
     View->SetRelativeLocation(FVector(0, 0, EyeHeight));
-    // Unity used a 64-degree vertical field of view.
-    View->SetFieldOfView(2.0f * FMath::RadiansToDegrees(FMath::Atan(
-        FMath::Tan(FMath::DegreesToRadians(32.0f)) * (16.0f / 9.0f))));
+    View->SetFieldOfView(DefaultStreetFovDeg());
     View->bUsePawnControlRotation = true;
 }
 
 void APereulkiCharacter::Walk(const FVector2D& Direction, const bool bRun)
 {
     const FVector2D Input = Direction.GetClampedToMaxSize(1);
-    bMotionRequested = !Input.IsNearlyZero();
-    bRunRequested = bRun;
-    GetCharacterMovement()->MaxWalkSpeed = bRun ? RunSpeed : WalkSpeed;
+    LastForwardInput = Input.X;
+    const bool bCanRun = bRun && SnowSpeedScale > 0.92f;
+    bRunRequested = bCanRun;
+    GetCharacterMovement()->MaxWalkSpeed = (bCanRun ? RunSpeed : WalkSpeed) * SnowSpeedScale;
     AddMovementInput(GetActorForwardVector(), Input.X);
     AddMovementInput(GetActorRightVector(), Input.Y);
 }
 
+void APereulkiCharacter::SetSnowPushState(const float InSpeedScale, const bool bInShovelMode)
+{
+    SnowSpeedScale = FMath::Clamp(InSpeedScale, 0.16f, 1.0f);
+    bShovelModeActive = bInShovelMode;
+    if (GetCharacterMovement()->MovementMode == MOVE_None)
+    {
+        SnowCameraBlend = bInShovelMode ? 1.0f : 0.0f;
+        if (View)
+        {
+            View->SetFieldOfView(FMath::Lerp(DefaultStreetFovDeg(), ShovelFovDeg, SnowCameraBlend));
+        }
+    }
+    const bool bCanRun = bRunRequested && SnowSpeedScale > 0.92f;
+    GetCharacterMovement()->MaxWalkSpeed = (bCanRun ? RunSpeed : WalkSpeed) * SnowSpeedScale;
+}
+
+float APereulkiCharacter::GetActiveCameraFov() const
+{
+    return View ? View->FieldOfView : DefaultStreetFovDeg();
+}
+
 void APereulkiCharacter::ResetViewMotion()
 {
-    PreviousPosition = GetActorLocation();
-    BobPhase = BobEnvelope = RunEnvelope = 0;
-    bMotionRequested = bRunRequested = false;
+    SnowCameraBlend = 0.0f;
+    LastForwardInput = 0;
+    SnowSpeedScale = 1.0f;
+    GetCharacterMovement()->MaxWalkSpeed = WalkSpeed;
+    bRunRequested = bShovelModeActive = false;
+    View->SetFieldOfView(DefaultStreetFovDeg());
     View->SetRelativeLocation(FVector(0, 0, EyeHeight));
     View->SetRelativeRotation(FRotator::ZeroRotator);
 }
@@ -54,18 +83,11 @@ void APereulkiCharacter::ResetViewMotion()
 void APereulkiCharacter::Tick(const float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    const FVector Position = GetActorLocation();
-    const float Distance = FVector::Dist2D(Position, PreviousPosition);
-    PreviousPosition = Position;
-    const bool bMoving = bMotionRequested && GetCharacterMovement()->IsMovingOnGround() && Distance > 0.01f;
-    BobEnvelope = FMath::FInterpConstantTo(BobEnvelope, bMoving ? 1.0f : 0.0f, DeltaSeconds, 6);
-    RunEnvelope = FMath::FInterpConstantTo(RunEnvelope, bMoving && bRunRequested ? 1.0f : 0.0f, DeltaSeconds, 5);
-    if (bMoving)
+
+    // Плавный переход FOV к естественному человеческому взгляду (74° без рыбьего глаза) только у дорожки дома №5.
+    SnowCameraBlend = FMath::FInterpTo(SnowCameraBlend, bShovelModeActive ? 1.0f : 0.0f, DeltaSeconds, 5.5f);
+    if (View)
     {
-        const float CyclesPerCm = FMath::Lerp(1.65f / WalkSpeed, 2.1f / RunSpeed, RunEnvelope);
-        BobPhase = FMath::Fmod(BobPhase + Distance * CyclesPerCm * 2 * UE_PI, 4 * UE_PI);
+        View->SetFieldOfView(FMath::Lerp(DefaultStreetFovDeg(), ShovelFovDeg, SnowCameraBlend));
     }
-    const float Amount = BobEnvelope * FMath::Lerp(1.0f, 1.3f, RunEnvelope);
-    View->SetRelativeLocation(FVector(0, FMath::Sin(BobPhase * 0.5f) * 0.24f * Amount,
-        EyeHeight + FMath::Sin(BobPhase) * 0.9f * Amount));
 }
